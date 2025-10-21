@@ -70,8 +70,8 @@ resource "helm_release" "cilium" {
         ui = {
           enabled = var.enable_hubble_ui
           service = {
-            type     = var.cluster_type == "ingress" ? "NodePort" : "ClusterIP"
-            nodePort = var.cluster_type == "ingress" ? 30081 : null
+            type = var.cluster_type == "ingress" ? "NodePort" : "ClusterIP"
+            # nodePort will be set using the set block below to preserve integer type
           }
         }
       }
@@ -94,6 +94,16 @@ resource "helm_release" "cilium" {
       }
     })
   ]
+
+  # Set nodePort as integer for ingress cluster (bypasses yamlencode string conversion)
+  dynamic "set" {
+    for_each = var.cluster_type == "ingress" ? [1] : []
+    content {
+      name  = "hubble.ui.service.nodePort"
+      value = 30081
+      type  = "auto"
+    }
+  }
 
   # Wait for Cilium to be ready
   wait          = true
