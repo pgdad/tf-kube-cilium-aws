@@ -15,12 +15,8 @@ resource "aws_eks_node_group" "bootstrap" {
   instance_types = ["t3.medium"]
   capacity_type  = "ON_DEMAND"
 
-  # Taint bootstrap nodes so only system pods run on them initially
-  taint {
-    key    = "node.cilium.io/agent-not-ready"
-    value  = "true"
-    effect = "NO_EXECUTE"
-  }
+  # No taint needed for chained CNI mode - AWS VPC CNI handles IPAM
+  # Nodes can become ready without Cilium in chained mode
 
   labels = {
     role = "bootstrap"
@@ -40,6 +36,7 @@ resource "aws_eks_node_group" "bootstrap" {
     aws_iam_role_policy_attachment.node_AmazonEKSWorkerNodePolicy,
     aws_iam_role_policy_attachment.node_AmazonEC2ContainerRegistryReadOnly,
     aws_iam_role_policy_attachment.node_AmazonSSMManagedInstanceCore,
+    aws_iam_role_policy_attachment.node_AmazonEKS_CNI_Policy,
   ]
 
   lifecycle {
