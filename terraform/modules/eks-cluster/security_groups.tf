@@ -4,6 +4,15 @@ resource "aws_security_group" "cluster" {
   description = "Security group for ${var.cluster_name} EKS cluster"
   vpc_id      = var.vpc_id
 
+  # Allow NodePort access for LoadBalancer services
+  ingress {
+    from_port   = 30000
+    to_port     = 32767
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+    description = "Allow NodePort access for LoadBalancer services"
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
