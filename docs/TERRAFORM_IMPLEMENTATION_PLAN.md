@@ -4,6 +4,12 @@
 
 This document outlines the comprehensive implementation plan for deploying the multi-cluster EKS architecture using Terraform as Infrastructure as Code (IaC). The implementation follows modular design principles for reusability and maintainability.
 
+**Key Configuration Notes**:
+- Single environment: `dev`
+- State management: Local state file (`terraform.tfstate`)
+- All infrastructure will be deployed in the `dev` environment
+- State file will be stored locally in `terraform/dev/` directory
+
 ## Prerequisites
 
 - Terraform >= 1.5.0
@@ -19,15 +25,12 @@ This document outlines the comprehensive implementation plan for deploying the m
 ```
 tf-kube-cilium-aws/
 ├── terraform/
-│   ├── environments/
-│   │   ├── dev/
-│   │   │   ├── main.tf
-│   │   │   ├── variables.tf
-│   │   │   ├── outputs.tf
-│   │   │   ├── terraform.tfvars
-│   │   │   └── backend.tf
-│   │   └── prod/
-│   │       └── ... (same structure)
+│   ├── dev/
+│   │   ├── main.tf
+│   │   ├── variables.tf
+│   │   ├── outputs.tf
+│   │   ├── terraform.tfvars
+│   │   └── provider.tf
 │   ├── modules/
 │   │   ├── eks-cluster/
 │   │   │   ├── main.tf           # EKS cluster with BYOCNI
@@ -75,49 +78,23 @@ tf-kube-cilium-aws/
 
 ### Phase 1: Terraform Project Setup and State Management
 
-**Duration**: 1-2 hours
+**Duration**: 30 minutes
 
 **Objectives**:
 - Initialize Terraform project structure
-- Setup remote state backend
+- Configure local state storage
 - Configure providers and versions
-- Create workspace structure
 
 **Tasks**:
 
-1. **Create S3 bucket for Terraform state** (manual or separate bootstrap script):
+1. **Create Terraform directory structure**:
    ```bash
-   aws s3 mb s3://tf-state-eks-multi-cluster-${AWS_ACCOUNT_ID} --region us-east-1
-   aws s3api put-bucket-versioning \
-     --bucket tf-state-eks-multi-cluster-${AWS_ACCOUNT_ID} \
-     --versioning-configuration Status=Enabled
+   mkdir -p terraform/dev
+   mkdir -p terraform/modules/{eks-cluster,karpenter,cilium,alb,networking}
+   mkdir -p terraform/scripts
    ```
 
-2. **Create DynamoDB table for state locking**:
-   ```bash
-   aws dynamodb create-table \
-     --table-name terraform-state-lock \
-     --attribute-definitions AttributeName=LockID,AttributeType=S \
-     --key-schema AttributeName=LockID,KeyType=HASH \
-     --billing-mode PAY_PER_REQUEST \
-     --region us-east-1
-   ```
-
-3. **Create backend.tf** for each environment:
-   ```hcl
-   terraform {
-     backend "s3" {
-       bucket         = "tf-state-eks-multi-cluster-123456789012"
-       key            = "dev/terraform.tfstate"
-       region         = "us-east-1"
-       encrypt        = true
-       dynamodb_table = "terraform-state-lock"
-       profile        = "adfs"
-     }
-   }
-   ```
-
-4. **Create root main.tf with provider configuration**:
+2. **Create provider configuration** (terraform/dev/provider.tf):
    ```hcl
    terraform {
      required_version = ">= 1.5.0"
@@ -147,9 +124,15 @@ tf-kube-cilium-aws/
    }
    ```
 
+3. **Note on State Management**:
+   - Terraform will use local state file: `terraform.tfstate`
+   - State file will be created in `terraform/dev/` directory
+   - **IMPORTANT**: Add `*.tfstate*` to `.gitignore` to avoid committing state files
+   - For production, consider migrating to remote state (S3) later
+
 **Deliverables**:
-- Terraform directory structure
-- Remote state backend configured
+- Terraform directory structure created
+- Local state configuration (default)
 - Provider versions locked
 
 ---
@@ -199,12 +182,12 @@ tf-kube-cilium-aws/
    }
    ```
 
-2. **Create shared security groups** (environments/dev/security_groups.tf):
+2. **Create shared security groups** (dev/security_groups.tf):
    - ALB security group (ingress from specific IPs, egress to node groups)
    - Base node security group (template for all clusters)
    - ClusterMesh security group (for cross-cluster communication)
 
-3. **Create base IAM policies** (environments/dev/iam.tf):
+3. **Create base IAM policies** (dev/iam.tf):
    - EKS cluster service role base policy
    - Node IAM role base policy
    - Karpenter controller policy
@@ -1319,7 +1302,7 @@ tf-kube-cilium-aws/
 - Define variables and outputs
 - Setup provider configurations
 
-**Environment Structure** (environments/dev/):
+**Environment Structure** (terraform/dev/):
 
 1. **main.tf** - Root module composition:
    ```hcl
@@ -1336,14 +1319,14 @@ tf-kube-cilium-aws/
 
    # Get networking information
    module "networking" {
-     source = "../../modules/networking"
+     source = "../modules/networking"
 
      vpc_id = var.vpc_id
    }
 
    # Deploy Ingress Cluster v1
    module "ingress_cluster_v1" {
-     source = "../../modules/eks-cluster"
+     source = "../modules/eks-cluster"
 
      cluster_name       = local.cluster_name_ingress_v1
      kubernetes_version = var.kubernetes_version
@@ -1362,7 +1345,7 @@ tf-kube-cilium-aws/
 
    # Deploy Backend Cluster v1
    module "backend_cluster_v1" {
-     source = "../../modules/eks-cluster"
+     source = "../modules/eks-cluster"
 
      cluster_name       = local.cluster_name_backend_v1
      kubernetes_version = var.kubernetes_version
@@ -1381,7 +1364,7 @@ tf-kube-cilium-aws/
 
    # Cilium for Ingress Cluster v1
    module "cilium_ingress_v1" {
-     source = "../../modules/cilium"
+     source = "../modules/cilium"
 
      cluster_name    = local.cluster_name_ingress_v1
      cluster_id      = 1
@@ -1394,7 +1377,7 @@ tf-kube-cilium-aws/
 
    # Cilium for Backend Cluster v1
    module "cilium_backend_v1" {
-     source = "../../modules/cilium"
+     source = "../modules/cilium"
 
      cluster_name    = local.cluster_name_backend_v1
      cluster_id      = 2
@@ -1407,7 +1390,7 @@ tf-kube-cilium-aws/
 
    # Karpenter for Ingress Cluster v1
    module "karpenter_ingress_v1" {
-     source = "../../modules/karpenter"
+     source = "../modules/karpenter"
 
      cluster_name                      = local.cluster_name_ingress_v1
      cluster_endpoint                  = module.ingress_cluster_v1.cluster_endpoint
@@ -1430,7 +1413,7 @@ tf-kube-cilium-aws/
 
    # Karpenter for Backend Cluster v1
    module "karpenter_backend_v1" {
-     source = "../../modules/karpenter"
+     source = "../modules/karpenter"
 
      cluster_name                      = local.cluster_name_backend_v1
      cluster_endpoint                  = module.backend_cluster_v1.cluster_endpoint
@@ -1453,7 +1436,7 @@ tf-kube-cilium-aws/
 
    # Application Load Balancer
    module "alb" {
-     source = "../../modules/alb"
+     source = "../modules/alb"
 
      name_prefix             = var.environment
      vpc_id                  = var.vpc_id
@@ -1744,8 +1727,8 @@ tf-kube-cilium-aws/
    export AWS_REGION=us-east-1
 
    # Get cluster names from Terraform
-   INGRESS_CLUSTER=$(cd terraform/environments/dev && terraform output -raw ingress_cluster_v1_name)
-   BACKEND_CLUSTER=$(cd terraform/environments/dev && terraform output -raw backend_cluster_v1_name)
+   INGRESS_CLUSTER=$(cd terraform/dev && terraform output -raw ingress_cluster_v1_name)
+   BACKEND_CLUSTER=$(cd terraform/dev && terraform output -raw backend_cluster_v1_name)
 
    echo "Setting up ClusterMesh between:"
    echo "  - $INGRESS_CLUSTER"
@@ -1787,8 +1770,8 @@ tf-kube-cilium-aws/
    export AWS_PROFILE=adfs
    export AWS_REGION=us-east-1
 
-   INGRESS_CLUSTER=$(cd terraform/environments/dev && terraform output -raw ingress_cluster_v1_name)
-   BACKEND_CLUSTER=$(cd terraform/environments/dev && terraform output -raw backend_cluster_v1_name)
+   INGRESS_CLUSTER=$(cd terraform/dev && terraform output -raw ingress_cluster_v1_name)
+   BACKEND_CLUSTER=$(cd terraform/dev && terraform output -raw backend_cluster_v1_name)
 
    echo "Verifying ClusterMesh connectivity..."
 
@@ -1980,7 +1963,7 @@ tf-kube-cilium-aws/
 
    echo "Adjusting ALB weights: v1=${V1_WEIGHT}%, v2=${V2_WEIGHT}%"
 
-   cd terraform/environments/dev
+   cd terraform/dev
 
    # Update variables
    terraform apply \
@@ -2006,7 +1989,7 @@ tf-kube-cilium-aws/
 
    echo "Deploying ingress cluster v2..."
 
-   cd terraform/environments/dev
+   cd terraform/dev
 
    # Add v2 cluster to configuration
    terraform apply \
@@ -2054,7 +2037,7 @@ tf-kube-cilium-aws/
 
 ### Initial Deployment
 ```bash
-cd terraform/environments/dev
+cd terraform/dev
 
 # Initialize
 terraform init
@@ -2088,7 +2071,7 @@ terraform output
 
 ### Destroy
 ```bash
-cd terraform/environments/dev
+cd terraform/dev
 
 # Destroy all resources
 terraform destroy -auto-approve
@@ -2097,9 +2080,9 @@ terraform destroy -auto-approve
 ## Critical Considerations
 
 ### 1. State Management
-- Use S3 backend with versioning
-- Enable state locking with DynamoDB
-- Separate state files per environment
+- Local state file stored in `terraform/dev/terraform.tfstate`
+- **IMPORTANT**: Add `*.tfstate*` to `.gitignore` to avoid committing state
+- Consider migrating to S3 backend for team collaboration later
 
 ### 2. Provider Configuration
 - Use provider aliases for multiple clusters
@@ -2198,16 +2181,18 @@ terraform apply -var="enable_canary=false"
 ## Next Steps
 
 After completing the initial implementation:
-1. Setup CI/CD pipeline for infrastructure
-2. Implement GitOps for application deployment
-3. Add advanced monitoring and alerting
-4. Setup backup and disaster recovery
-5. Implement advanced traffic management
-6. Add service mesh observability
-7. Implement automated canary analysis
+1. Migrate to remote state (S3 + DynamoDB) for team collaboration
+2. Setup CI/CD pipeline for infrastructure
+3. Implement GitOps for application deployment
+4. Add advanced monitoring and alerting
+5. Setup backup and disaster recovery
+6. Implement advanced traffic management
+7. Add service mesh observability
+8. Implement automated canary analysis
 
 ---
 
-**Document Version**: 1.0
+**Document Version**: 2.0
 **Last Updated**: 2025-10-21
+**Changes**: Updated for single dev environment with local state storage
 **Author**: Infrastructure Team
