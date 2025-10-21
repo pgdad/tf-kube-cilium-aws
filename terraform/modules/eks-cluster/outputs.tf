@@ -29,15 +29,9 @@ output "cluster_certificate_authority_data" {
   sensitive   = true
 }
 
-output "cluster_oidc_issuer_url" {
-  description = "The URL on the EKS cluster OIDC Issuer"
-  value       = aws_eks_cluster.this.identity[0].oidc[0].issuer
-}
-
-output "oidc_provider_arn" {
-  description = "ARN of the OIDC Provider"
-  value       = aws_iam_openid_connect_provider.cluster.arn
-}
+# Note: OIDC outputs removed - using Pod Identity instead of IRSA
+# For Pod Identity, use aws_eks_pod_identity_association resource
+# to associate IAM roles with Kubernetes service accounts
 
 output "node_role_arn" {
   description = "ARN of the node IAM role"

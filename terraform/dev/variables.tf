@@ -25,7 +25,7 @@ variable "vpc_id" {
 variable "kubernetes_version" {
   description = "Kubernetes version"
   type        = string
-  default     = "1.31"
+  default     = "1.33"
 }
 
 variable "cilium_version" {

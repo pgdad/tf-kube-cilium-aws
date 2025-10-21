@@ -44,3 +44,15 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "pod_identity_agent_version" {
+  description = "Version of the EKS Pod Identity Agent addon"
+  type        = string
+  default     = "v1.3.4-eksbuild.1"
+}
+
+variable "vpc_cni_addon_version" {
+  description = "Version of the AWS VPC CNI addon"
+  type        = string
+  default     = "v1.19.1-eksbuild.1"
+}

@@ -11,9 +11,17 @@ resource "aws_eks_cluster" "this" {
     security_group_ids      = [aws_security_group.cluster.id]
   }
 
-  # BYOCNI - Do not install VPC CNI
-  # Cilium will be installed separately
-  bootstrap_self_managed_addons = false
+  # Access configuration for Pod Identity
+  # API_AND_CONFIG_MAP allows both EKS API and ConfigMap-based access control
+  access_config {
+    authentication_mode = "API_AND_CONFIG_MAP"
+  }
+
+  # AWS VPC CNI will be installed automatically (chained with Cilium)
+  # bootstrap_self_managed_addons defaults to true, which installs:
+  # - vpc-cni
+  # - kube-proxy
+  # - coredns
 
   enabled_cluster_log_types = [
     "api",
@@ -34,5 +42,53 @@ resource "aws_eks_cluster" "this" {
 
   depends_on = [
     aws_iam_role_policy_attachment.cluster_AmazonEKSClusterPolicy,
+  ]
+}
+
+# Install EKS Pod Identity Agent addon
+resource "aws_eks_addon" "pod_identity_agent" {
+  cluster_name  = aws_eks_cluster.this.name
+  addon_name    = "eks-pod-identity-agent"
+  addon_version = var.pod_identity_agent_version
+
+  tags = merge(
+    var.tags,
+    {
+      Name    = "${var.cluster_name}-pod-identity-agent"
+      Purpose = "pod-identity"
+      Service = "eks"
+    }
+  )
+
+  depends_on = [
+    aws_eks_cluster.this,
+  ]
+}
+
+# Install AWS VPC CNI addon (will be chained with Cilium)
+resource "aws_eks_addon" "vpc_cni" {
+  cluster_name  = aws_eks_cluster.this.name
+  addon_name    = "vpc-cni"
+  addon_version = var.vpc_cni_addon_version
+
+  # Enable prefix delegation for more IPs per node
+  configuration_values = jsonencode({
+    env = {
+      ENABLE_PREFIX_DELEGATION = "true"
+      WARM_PREFIX_TARGET       = "1"
+    }
+  })
+
+  tags = merge(
+    var.tags,
+    {
+      Name    = "${var.cluster_name}-vpc-cni"
+      Purpose = "networking"
+      Service = "eks"
+    }
+  )
+
+  depends_on = [
+    aws_eks_cluster.this,
   ]
 }

@@ -15,16 +15,26 @@ resource "helm_release" "cilium" {
         id   = var.cluster_id
       }
 
-      # ENI mode for AWS
-      eni = {
-        enabled = true
-      }
-      ipam = {
-        mode = "eni"
+      # Chained CNI mode - Cilium runs alongside AWS VPC CNI
+      # AWS VPC CNI handles IP address management (IPAM)
+      # Cilium provides network policies, observability, and service mesh
+      cni = {
+        chainingMode = "aws-cni"
+        exclusive    = false
       }
 
-      # Disable kube-proxy
-      kubeProxyReplacement = true
+      # Use delegated IPAM mode (AWS VPC CNI manages IPs)
+      ipam = {
+        mode = "delegated-plugin"
+      }
+
+      # Keep kube-proxy for service routing (VPC CNI integration)
+      kubeProxyReplacement = false
+
+      # Disable ENI mode (AWS VPC CNI handles ENI management)
+      eni = {
+        enabled = false
+      }
 
       # ClusterMesh configuration
       clustermesh = {
