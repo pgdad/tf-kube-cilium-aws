@@ -198,39 +198,14 @@ EC2 instances launched by EKS and Karpenter will include additional tags:
 
 ### Pre-existing Resources
 
-Resources that exist before Terraform (VPC, subnets, Internet Gateway) should be tagged manually to maintain consistency:
+**Note**: Pre-existing resources (VPC, subnets, Internet Gateway) are **NOT** tagged by Terraform. These resources are discovered using data sources and remain unmodified.
 
-```bash
-# Tag existing VPC
-aws ec2 create-tags \
-  --resources vpc-0d27233cedf295a99 \
-  --tags \
-    Key=Project,Value=eks-multi-cluster \
-    Key=Environment,Value=dev \
-    Key=ManagedBy,Value=manual \
-    Key=Name,Value=default-vpc
+The networking module uses data sources to reference existing infrastructure:
+- VPC: `vpc-0d27233cedf295a99`
+- Subnets: Discovered using `WORKERS=yes` tag filter
+- Internet Gateway: Discovered via VPC attachment
 
-# Tag existing subnets with WORKERS=yes
-for subnet in $(aws ec2 describe-subnets \
-  --filters "Name=tag:WORKERS,Values=yes" \
-  --query 'Subnets[*].SubnetId' --output text); do
-  aws ec2 create-tags \
-    --resources $subnet \
-    --tags \
-      Key=Project,Value=eks-multi-cluster \
-      Key=Environment,Value=dev \
-      Key=ManagedBy,Value=manual
-done
-
-# Tag Internet Gateway
-aws ec2 create-tags \
-  --resources igw-0d7e70c8f6016e461 \
-  --tags \
-    Key=Project,Value=eks-multi-cluster \
-    Key=Environment,Value=dev \
-    Key=ManagedBy,Value=manual \
-    Key=Name,Value=default-igw
-```
+These resources will continue to use their existing tags. Only new resources created by Terraform will be tagged with the project tags (`ManagedBy=terraform`).
 
 ### Tag Validation
 
