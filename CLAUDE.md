@@ -1,0 +1,3 @@
+- use terraform for AWS ifrastructure provisioning
+- use git to save changes with comprehensive commit message when working changes have been implemented
+- tag every aws resource created so that the resource can be identified as part of this project, use different values for terraform created resources and resources that may have been created outside terraform. Prefer using terraform for all aws resource creation where that is possible

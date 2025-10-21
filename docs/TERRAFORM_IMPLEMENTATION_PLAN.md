@@ -74,6 +74,245 @@ tf-kube-cilium-aws/
 └── README.md
 ```
 
+## Resource Tagging Strategy
+
+### Overview
+
+All AWS resources created by Terraform will be tagged with a comprehensive set of tags to enable:
+- Resource identification and ownership
+- Cost allocation and tracking
+- Environment segregation
+- Automation and lifecycle management
+- Compliance and audit requirements
+
+### Tagging Schema
+
+#### Common Tags (Applied to All Resources)
+
+All Terraform-managed resources will include these mandatory tags:
+
+```hcl
+locals {
+  common_tags = {
+    # Project Identification
+    Project     = "eks-multi-cluster"
+    ProjectCode = "eks-mc"
+
+    # Environment
+    Environment = var.environment  # e.g., "dev"
+
+    # Management
+    ManagedBy   = "terraform"
+    Repository  = "tf-kube-cilium-aws"
+
+    # Cost Allocation
+    CostCenter  = "engineering"
+    Owner       = "infrastructure-team"
+
+    # Lifecycle
+    CreatedBy   = "terraform"
+    CreatedDate = formatdate("YYYY-MM-DD", timestamp())
+  }
+}
+```
+
+#### Resource-Specific Tags
+
+In addition to common tags, resources will have specific tags based on their type and purpose:
+
+**EKS Clusters:**
+```hcl
+tags = merge(local.common_tags, {
+  Name        = var.cluster_name
+  ClusterType = "ingress" | "backend"
+  Version     = "v1" | "v2"
+  K8sVersion  = var.kubernetes_version
+})
+```
+
+**Security Groups:**
+```hcl
+tags = merge(local.common_tags, {
+  Name      = "${var.cluster_name}-node-sg"
+  Purpose   = "eks-nodes" | "alb" | "cluster-api"
+  ClusterID = var.cluster_name
+})
+```
+
+**IAM Roles:**
+```hcl
+tags = merge(local.common_tags, {
+  Name    = "${var.cluster_name}-node-role"
+  Purpose = "eks-node" | "karpenter-controller" | "cluster-service"
+  Service = "eks" | "karpenter"
+})
+```
+
+**Load Balancers:**
+```hcl
+tags = merge(local.common_tags, {
+  Name    = "${var.environment}-alb"
+  Purpose = "ingress-gateway"
+  Type    = "application-load-balancer"
+})
+```
+
+**SQS Queues:**
+```hcl
+tags = merge(local.common_tags, {
+  Name    = "${var.cluster_name}-karpenter"
+  Purpose = "spot-interruption-handling"
+  Service = "karpenter"
+})
+```
+
+#### Kubernetes Resource Tags
+
+EC2 instances launched by EKS and Karpenter will include additional tags:
+
+```hcl
+# EKS-managed nodes
+"kubernetes.io/cluster/${var.cluster_name}" = "owned"
+"eks:cluster-name"                          = var.cluster_name
+"eks:nodegroup-name"                        = var.node_group_name
+
+# Karpenter-managed nodes
+"karpenter.sh/discovery"                    = var.cluster_name
+"karpenter.sh/nodepool"                     = var.nodepool_name
+```
+
+### Tag Value Conventions
+
+- **ManagedBy Values:**
+  - `terraform` - Resources created and managed by Terraform
+  - `manual` - Resources created manually (existing VPC, subnets)
+  - `kubernetes` - Resources created by Kubernetes controllers (e.g., LoadBalancers from Services)
+  - `karpenter` - EC2 instances created by Karpenter
+
+- **Environment Values:**
+  - `dev` - Development environment
+
+- **Name Convention:**
+  - Format: `{environment}-{resource-type}-{purpose}`
+  - Example: `dev-ingress-v1`, `dev-alb`, `dev-karpenter-queue`
+
+### Pre-existing Resources
+
+Resources that exist before Terraform (VPC, subnets, Internet Gateway) should be tagged manually to maintain consistency:
+
+```bash
+# Tag existing VPC
+aws ec2 create-tags \
+  --resources vpc-0d27233cedf295a99 \
+  --tags \
+    Key=Project,Value=eks-multi-cluster \
+    Key=Environment,Value=dev \
+    Key=ManagedBy,Value=manual \
+    Key=Name,Value=default-vpc
+
+# Tag existing subnets with WORKERS=yes
+for subnet in $(aws ec2 describe-subnets \
+  --filters "Name=tag:WORKERS,Values=yes" \
+  --query 'Subnets[*].SubnetId' --output text); do
+  aws ec2 create-tags \
+    --resources $subnet \
+    --tags \
+      Key=Project,Value=eks-multi-cluster \
+      Key=Environment,Value=dev \
+      Key=ManagedBy,Value=manual
+done
+
+# Tag Internet Gateway
+aws ec2 create-tags \
+  --resources igw-0d7e70c8f6016e461 \
+  --tags \
+    Key=Project,Value=eks-multi-cluster \
+    Key=Environment,Value=dev \
+    Key=ManagedBy,Value=manual \
+    Key=Name,Value=default-igw
+```
+
+### Tag Validation
+
+To ensure all resources are properly tagged, add validation in Terraform:
+
+**terraform/dev/locals.tf:**
+```hcl
+locals {
+  required_tags = [
+    "Project",
+    "Environment",
+    "ManagedBy",
+    "Name",
+  ]
+}
+```
+
+### Cost Tracking Queries
+
+With proper tagging, you can track costs using AWS Cost Explorer:
+
+```bash
+# Get costs by project
+aws ce get-cost-and-usage \
+  --time-period Start=2025-10-01,End=2025-10-31 \
+  --granularity MONTHLY \
+  --metrics "BlendedCost" \
+  --group-by Type=TAG,Key=Project
+
+# Get costs by environment
+aws ce get-cost-and-usage \
+  --time-period Start=2025-10-01,End=2025-10-31 \
+  --granularity MONTHLY \
+  --metrics "BlendedCost" \
+  --group-by Type=TAG,Key=Environment
+
+# Get costs by cluster
+aws ce get-cost-and-usage \
+  --time-period Start=2025-10-01,End=2025-10-31 \
+  --granularity MONTHLY \
+  --metrics "BlendedCost" \
+  --filter file://cluster-filter.json
+```
+
+### Resource Inventory
+
+List all project resources using tags:
+
+```bash
+# Find all Terraform-managed resources
+aws resourcegroupstaggingapi get-resources \
+  --tag-filters Key=ManagedBy,Values=terraform \
+                Key=Project,Values=eks-multi-cluster
+
+# Find all resources in dev environment
+aws resourcegroupstaggingapi get-resources \
+  --tag-filters Key=Environment,Values=dev \
+                Key=Project,Values=eks-multi-cluster
+
+# Find all EKS-related resources
+aws resourcegroupstaggingapi get-resources \
+  --resource-type-filters eks ec2:instance ec2:security-group \
+  --tag-filters Key=Project,Values=eks-multi-cluster
+```
+
+### Cleanup and Lifecycle Management
+
+Tags enable easy cleanup of project resources:
+
+```bash
+# Script to delete all Terraform-managed resources by tag
+#!/bin/bash
+RESOURCES=$(aws resourcegroupstaggingapi get-resources \
+  --tag-filters Key=ManagedBy,Values=terraform \
+                Key=Project,Values=eks-multi-cluster \
+  --query 'ResourceTagMappingList[*].ResourceARN' \
+  --output text)
+
+# Process each resource for deletion
+# (Requires careful implementation - use terraform destroy instead)
+```
+
 ## Implementation Phases
 
 ### Phase 1: Terraform Project Setup and State Management
@@ -243,7 +482,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = var.cluster_name
+         Name        = var.cluster_name
+         ClusterType = var.cluster_type  # "ingress" or "backend"
+         K8sVersion  = var.kubernetes_version
        }
      )
    }
@@ -265,6 +506,15 @@ tf-kube-cilium-aws/
          }
        }]
      })
+
+     tags = merge(
+       var.tags,
+       {
+         Name    = "${var.cluster_name}-cluster-role"
+         Purpose = "cluster-service"
+         Service = "eks"
+       }
+     )
    }
 
    resource "aws_iam_role_policy_attachment" "cluster_AmazonEKSClusterPolicy" {
@@ -297,6 +547,15 @@ tf-kube-cilium-aws/
          }
        }]
      })
+
+     tags = merge(
+       var.tags,
+       {
+         Name    = "${var.cluster_name}-node-role"
+         Purpose = "eks-node"
+         Service = "eks"
+       }
+     )
    }
 
    resource "aws_iam_role_policy_attachment" "node_AmazonEKSWorkerNodePolicy" {
@@ -333,7 +592,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.cluster_name}-cluster-sg"
+         Name      = "${var.cluster_name}-cluster-sg"
+         Purpose   = "cluster-api"
+         ClusterID = var.cluster_name
        }
      )
    }
@@ -372,6 +633,8 @@ tf-kube-cilium-aws/
        var.tags,
        {
          Name                                        = "${var.cluster_name}-node-sg"
+         Purpose                                     = "eks-nodes"
+         ClusterID                                   = var.cluster_name
          "kubernetes.io/cluster/${var.cluster_name}" = "owned"
        }
      )
@@ -431,7 +694,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.cluster_name}-bootstrap-node"
+         Name                   = "${var.cluster_name}-bootstrap-node"
+         Purpose                = "bootstrap-node"
+         "eks:nodegroup-name"   = "${var.cluster_name}-bootstrap"
        }
      )
 
@@ -549,6 +814,15 @@ tf-kube-cilium-aws/
    resource "aws_iam_role" "karpenter_controller" {
      name               = "${var.cluster_name}-karpenter-controller"
      assume_role_policy = data.aws_iam_policy_document.karpenter_controller_assume_role.json
+
+     tags = merge(
+       var.tags,
+       {
+         Name    = "${var.cluster_name}-karpenter-controller"
+         Purpose = "karpenter-controller"
+         Service = "karpenter"
+       }
+     )
    }
 
    # Karpenter controller policy
@@ -619,6 +893,15 @@ tf-kube-cilium-aws/
      name                      = "${var.cluster_name}-karpenter"
      message_retention_seconds = 300
      sqs_managed_sse_enabled   = true
+
+     tags = merge(
+       var.tags,
+       {
+         Name    = "${var.cluster_name}-karpenter"
+         Purpose = "spot-interruption-handling"
+         Service = "karpenter"
+       }
+     )
    }
 
    resource "aws_sqs_queue_policy" "karpenter" {
@@ -785,7 +1068,10 @@ tf-kube-cilium-aws/
          tags = merge(
            var.tags,
            {
+             Name                     = "${var.cluster_name}-karpenter-node"
              "karpenter.sh/discovery" = var.cluster_name
+             "karpenter.sh/nodepool"  = "${var.cluster_name}-default"
+             ManagedBy                = "karpenter"  # Override to indicate Karpenter-created
            }
          )
        }
@@ -1055,7 +1341,8 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.name_prefix}-alb-sg"
+         Name    = "${var.name_prefix}-alb-sg"
+         Purpose = "alb"
        }
      )
    }
@@ -1088,7 +1375,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.name_prefix}-alb"
+         Name    = "${var.name_prefix}-alb"
+         Purpose = "ingress-gateway"
+         Type    = "application-load-balancer"
        }
      )
    }
@@ -1123,7 +1412,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.name_prefix}-ingress-v1-tg"
+         Name    = "${var.name_prefix}-ingress-v1-tg"
+         Purpose = "ingress-target-group"
+         Version = "v1"
        }
      )
    }
@@ -1160,7 +1451,9 @@ tf-kube-cilium-aws/
      tags = merge(
        var.tags,
        {
-         Name = "${var.name_prefix}-ingress-v2-tg"
+         Name    = "${var.name_prefix}-ingress-v2-tg"
+         Purpose = "ingress-target-group"
+         Version = "v2"
        }
      )
    }
@@ -1311,9 +1604,23 @@ tf-kube-cilium-aws/
      cluster_name_backend_v1 = "${var.environment}-backend-v1"
 
      common_tags = {
-       Environment = var.environment
+       # Project Identification
        Project     = "eks-multi-cluster"
+       ProjectCode = "eks-mc"
+
+       # Environment
+       Environment = var.environment
+
+       # Management
        ManagedBy   = "terraform"
+       Repository  = "tf-kube-cilium-aws"
+
+       # Cost Allocation
+       CostCenter  = "engineering"
+       Owner       = "infrastructure-team"
+
+       # Lifecycle
+       CreatedBy   = "terraform"
      }
    }
 
@@ -2084,29 +2391,38 @@ terraform destroy -auto-approve
 - **IMPORTANT**: Add `*.tfstate*` to `.gitignore` to avoid committing state
 - Consider migrating to S3 backend for team collaboration later
 
-### 2. Provider Configuration
+### 2. Resource Tagging
+- **All resources must be tagged** with common tags defined in `locals.common_tags`
+- Use `merge()` function to combine common tags with resource-specific tags
+- Distinguish between Terraform-managed (`ManagedBy=terraform`) and manually created resources (`ManagedBy=manual`)
+- EC2 instances created by Karpenter should have `ManagedBy=karpenter`
+- Include required tags: `Project`, `Environment`, `ManagedBy`, `Name`
+- Tag existing VPC, subnets, and IGW manually before running Terraform
+- Use tags for cost tracking, resource inventory, and lifecycle management
+
+### 3. Provider Configuration
 - Use provider aliases for multiple clusters
 - Properly configure authentication
 - Handle provider dependencies
 
-### 3. Cluster Ordering
+### 4. Cluster Ordering
 - Deploy clusters before Cilium
 - Deploy Cilium before Karpenter
 - Setup ClusterMesh after all clusters ready
 
-### 4. Security
+### 5. Security
 - Restrict ALB access to specific IPs
 - Use private subnets for nodes (if NAT available)
 - Enable cluster logging
 - Use IRSA for pod permissions
 
-### 5. Cost Optimization
+### 6. Cost Optimization
 - Use Spot instances via Karpenter (80%)
 - Enable Karpenter consolidation
 - Set appropriate node pool limits
 - Monitor and right-size resources
 
-### 6. Monitoring
+### 7. Monitoring
 - CloudWatch for AWS resources
 - Hubble UI for Cilium observability
 - ALB access logs
