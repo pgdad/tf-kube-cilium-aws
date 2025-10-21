@@ -9,8 +9,8 @@ output "vpc_cidr" {
 }
 
 output "worker_subnet_ids" {
-  description = "List of worker subnet IDs"
-  value       = data.aws_subnets.worker_subnets.ids
+  description = "List of worker subnet IDs (filtered for EKS-supported AZs only)"
+  value       = local.filtered_subnet_ids
 }
 
 output "worker_subnets" {
