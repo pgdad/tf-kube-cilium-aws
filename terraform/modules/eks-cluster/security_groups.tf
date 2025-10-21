@@ -89,3 +89,14 @@ resource "aws_security_group_rule" "node_to_cluster" {
   security_group_id        = aws_security_group.cluster.id
   source_security_group_id = aws_security_group.node.id
 }
+
+# Allow NodePort access from internet for LoadBalancer services
+resource "aws_security_group_rule" "node_nodeport_ingress" {
+  type              = "ingress"
+  from_port         = 30000
+  to_port           = 32767
+  protocol          = "tcp"
+  security_group_id = aws_security_group.node.id
+  cidr_blocks       = ["0.0.0.0/0"]
+  description       = "Allow NodePort access for LoadBalancer services"
+}
