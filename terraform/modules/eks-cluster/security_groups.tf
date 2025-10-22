@@ -4,13 +4,13 @@ resource "aws_security_group" "cluster" {
   description = "Security group for ${var.cluster_name} EKS cluster"
   vpc_id      = var.vpc_id
 
-  # Allow NodePort access for LoadBalancer services
+  # Allow NodePort access for LoadBalancer services (NLB health checks + client traffic)
   ingress {
-    from_port   = 30000
-    to_port     = 32767
+    from_port   = 31939
+    to_port     = 31939
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
-    description = "Allow NodePort access for LoadBalancer services"
+    description = "Allow NodePort 31939 for NLB health checks and client traffic"
   }
 
   egress {
@@ -99,13 +99,13 @@ resource "aws_security_group_rule" "node_to_cluster" {
   source_security_group_id = aws_security_group.node.id
 }
 
-# Allow NodePort access from internet for LoadBalancer services
+# Allow NodePort access for LoadBalancer services (NLB health checks + client traffic)
 resource "aws_security_group_rule" "node_nodeport_ingress" {
   type              = "ingress"
-  from_port         = 30000
-  to_port           = 32767
+  from_port         = 31939
+  to_port           = 31939
   protocol          = "tcp"
   security_group_id = aws_security_group.node.id
   cidr_blocks       = ["0.0.0.0/0"]
-  description       = "Allow NodePort access for LoadBalancer services"
+  description       = "Allow NodePort 31939 for NLB health checks and client traffic"
 }
