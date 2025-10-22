@@ -38,7 +38,6 @@ provider "aws" {
 # These are needed for Cilium and Karpenter installations
 # Uncomment these blocks after the EKS clusters are deployed
 
-/*
 provider "kubernetes" {
   alias = "ingress_v1"
 
@@ -49,7 +48,6 @@ provider "kubernetes" {
     api_version = "client.authentication.k8s.io/v1beta1"
     command     = "aws"
     args = [
-      "--profile", var.aws_profile,
       "eks",
       "get-token",
       "--cluster-name",
@@ -70,7 +68,6 @@ provider "kubernetes" {
     api_version = "client.authentication.k8s.io/v1beta1"
     command     = "aws"
     args = [
-      "--profile", var.aws_profile,
       "eks",
       "get-token",
       "--cluster-name",
@@ -92,7 +89,6 @@ provider "helm" {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "aws"
       args = [
-        "--profile", var.aws_profile,
         "eks",
         "get-token",
         "--cluster-name",
@@ -115,7 +111,6 @@ provider "helm" {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "aws"
       args = [
-        "--profile", var.aws_profile,
         "eks",
         "get-token",
         "--cluster-name",
@@ -126,4 +121,3 @@ provider "helm" {
     }
   }
 }
-*/
