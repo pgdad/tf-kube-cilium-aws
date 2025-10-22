@@ -1,10 +1,15 @@
 # Cluster security group
+# NOTE: This security group is not attached to instances - EKS creates its own managed security group
+# The rules here are kept for documentation purposes
 resource "aws_security_group" "cluster" {
   name_prefix = "${var.cluster_name}-cluster-sg"
   description = "Security group for ${var.cluster_name} EKS cluster"
   vpc_id      = var.vpc_id
 
-  # Allow NodePort access for LoadBalancer services (NLB health checks + client traffic)
+  # Allow NodePort access for LoadBalancer services
+  # For production: Replace 0.0.0.0/0 with specific CIDRs:
+  #   - VPC CIDR (e.g., 172.31.0.0/16) for NLB health checks
+  #   - Specific external IPs (e.g., 75.188.88.158/32) for client access
   ingress {
     from_port   = 31939
     to_port     = 31939
@@ -99,7 +104,11 @@ resource "aws_security_group_rule" "node_to_cluster" {
   source_security_group_id = aws_security_group.node.id
 }
 
-# Allow NodePort access for LoadBalancer services (NLB health checks + client traffic)
+# Allow NodePort access for LoadBalancer services
+# NOTE: This rule is on the Terraform-managed security group which is not attached to instances
+# The actual rules must be added to the EKS-managed security group (eks-cluster-sg-*) manually or via:
+#   aws ec2 authorize-security-group-ingress --group-id <eks-sg-id> --protocol tcp --port 31939 \
+#     --cidr <VPC_CIDR> (for NLB health checks) and --cidr <EXTERNAL_IP>/32 (for client access)
 resource "aws_security_group_rule" "node_nodeport_ingress" {
   type              = "ingress"
   from_port         = 31939

@@ -54,5 +54,11 @@ variable "pod_identity_agent_version" {
 variable "vpc_cni_addon_version" {
   description = "Version of the AWS VPC CNI addon"
   type        = string
-  default     = "v1.19.1-eksbuild.1"
+  default     = "v1.20.4-eksbuild.1"
+}
+
+variable "allowed_external_cidrs" {
+  description = "CIDR blocks allowed to access LoadBalancer NodePorts from external sources"
+  type        = list(string)
+  default     = []
 }

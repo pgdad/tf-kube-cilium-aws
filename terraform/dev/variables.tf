@@ -52,6 +52,12 @@ variable "allowed_cidr_blocks" {
   default     = ["75.188.88.158/32"]
 }
 
+variable "allowed_external_cidrs" {
+  description = "CIDR blocks allowed to access LoadBalancer NodePorts from external sources"
+  type        = list(string)
+  default     = ["75.188.88.158/32"]
+}
+
 variable "bootstrap_node_count" {
   description = "Number of bootstrap nodes for each cluster"
   type        = number

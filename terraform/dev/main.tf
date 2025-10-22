@@ -40,8 +40,9 @@ module "ingress_cluster_v1" {
   vpc_id             = var.vpc_id
   subnet_ids         = module.networking.worker_subnet_ids
 
-  bootstrap_node_count = var.bootstrap_node_count
-  public_access_cidrs  = var.public_access_cidrs
+  bootstrap_node_count    = var.bootstrap_node_count
+  public_access_cidrs     = var.public_access_cidrs
+  allowed_external_cidrs  = var.allowed_external_cidrs
 
   tags = merge(local.common_tags, {
     ClusterType = "ingress"
@@ -59,8 +60,9 @@ module "backend_cluster_v1" {
   vpc_id             = var.vpc_id
   subnet_ids         = module.networking.worker_subnet_ids
 
-  bootstrap_node_count = var.bootstrap_node_count
-  public_access_cidrs  = var.public_access_cidrs
+  bootstrap_node_count    = var.bootstrap_node_count
+  public_access_cidrs     = var.public_access_cidrs
+  allowed_external_cidrs  = var.allowed_external_cidrs
 
   tags = merge(local.common_tags, {
     ClusterType = "backend"
@@ -73,7 +75,6 @@ module "backend_cluster_v1" {
 # defined in provider.tf. Due to circular dependencies, we comment these out initially
 # and uncomment after the clusters are created.
 
-/*
 # Cilium for Ingress Cluster v1
 module "cilium_ingress_v1" {
   source = "../modules/cilium"
@@ -114,6 +115,7 @@ module "cilium_backend_v1" {
   depends_on = [module.backend_cluster_v1]
 }
 
+/*
 # Karpenter for Ingress Cluster v1
 module "karpenter_ingress_v1" {
   source = "../modules/karpenter"
