@@ -44,3 +44,16 @@ resource "aws_security_group_rule" "eks_managed_nodeport_vpc" {
   cidr_blocks       = [data.aws_vpc.cluster_vpc.cidr_block]
   description       = "Allow NodePort 31939 from VPC for NLB health checks"
 }
+
+# Allow ClusterMesh NodePort traffic from VPC CIDR
+# ClusterMesh uses a LoadBalancer service with a dynamically allocated NodePort (e.g., 30963)
+# We allow the entire NodePort range to support any dynamically allocated port
+resource "aws_security_group_rule" "eks_managed_clustermesh_nodeport_vpc" {
+  type              = "ingress"
+  from_port         = 30000
+  to_port           = 32767
+  protocol          = "tcp"
+  security_group_id = data.aws_security_group.eks_cluster_sg.id
+  cidr_blocks       = [data.aws_vpc.cluster_vpc.cidr_block]
+  description       = "Allow ClusterMesh NodePort traffic (30000-32767) from VPC for NLB"
+}
